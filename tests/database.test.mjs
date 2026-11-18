@@ -21,7 +21,7 @@ test('PostgreSQL permissions, provenance, atomic approval and notification outbo
  await db.exec(`update public.profiles set role='admin' where id='${user.admin}'; update public.profiles set role='manager' where id='${user.manager}';`);
  const areas=(await db.query('select id,name from public.areas order by name')).rows;
  const a=areas[0].id,b=areas[1].id;
- await db.query('insert into public.area_members(area_id,user_id) values($1,$2),($1,$3),($2,$4)',[a,user.member,user.manager,user.other]);
+ await db.query('insert into public.area_members(area_id,user_id) values($1,$2),($1,$3),($4,$5)',[a,user.member,user.manager,b,user.other]);
  async function as(name){await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[user[name]]);await db.exec('set role authenticated');}
  await as('admin');
  const itemA=(await db.query("insert into public.items(area_id,title,type,status) values($1,'Zadanie A','task','todo') returning id",[a])).rows[0].id;
