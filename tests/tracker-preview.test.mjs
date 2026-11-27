@@ -9,20 +9,36 @@ function canEditItem(item, profile, memberships) {
   return false;
 }
 
-function prepareUpdatePayload(item, newDescription) {
+function prepareUpdatePayload(item, newDescription, newType, newStatus) {
   return {
     title: item.title,
     description: newDescription,
-    type: item.type,
+    type: newType ?? item.type,
     area_id: item.area_id,
     assigned_to: item.assigned_to,
     due_date: item.due_date,
-    status: item.status
+    status: newStatus ?? item.status
   };
 }
 
-function hasDescriptionChanged(currentDescription, newDescription) {
-  return (newDescription ?? '') !== (currentDescription ?? '');
+function prepareCloseAsInfoPayload(item, description) {
+  return {
+    title: item.title,
+    description: description,
+    type: 'info',
+    area_id: item.area_id,
+    assigned_to: item.assigned_to,
+    due_date: item.due_date,
+    status: 'done'
+  };
+}
+
+function hasItemChanged(item, draftDesc, draftType, draftStatus) {
+  return (
+    draftDesc !== (item.description || '') ||
+    draftType !== item.type ||
+    draftStatus !== item.status
+  );
 }
 
 test('permission evaluation preserves area boundaries and manager rights', () => {
@@ -63,10 +79,10 @@ test('change detection and payload creation strictly preserves existing fields',
     status: 'in_progress'
   };
 
-  assert.equal(hasDescriptionChanged(original.description, 'Linia 1\nLinia 2'), false);
-  assert.equal(hasDescriptionChanged(original.description, 'Linia 1\nLinia 2\nLinia 3'), true);
-  assert.equal(hasDescriptionChanged(null, ''), false);
-  assert.equal(hasDescriptionChanged(null, 'Nowy opis'), true);
+  assert.equal(hasItemChanged(original, 'Linia 1\nLinia 2', 'task', 'in_progress'), false);
+  assert.equal(hasItemChanged(original, 'Linia 1\nLinia 2\nLinia 3', 'task', 'in_progress'), true);
+  assert.equal(hasItemChanged(original, 'Linia 1\nLinia 2', 'info', 'in_progress'), true);
+  assert.equal(hasItemChanged(original, 'Linia 1\nLinia 2', 'task', 'done'), true);
 
   const payload = prepareUpdatePayload(original, 'Zaktualizowany opis\nZ formatowaniem');
   assert.deepEqual(payload, {
@@ -78,6 +94,44 @@ test('change detection and payload creation strictly preserves existing fields',
     due_date: '2026-11-20',
     status: 'in_progress'
   });
+});
+
+test('closing task and marking as info sets status to done and type to info', () => {
+  const task = {
+    id: 'task-456',
+    title: 'Ustalenia techniczne',
+    description: 'Uzgodniono architekturę.',
+    type: 'task',
+    area_id: 'area-it',
+    assigned_to: 'user-1',
+    due_date: '2026-11-30',
+    status: 'todo'
+  };
+
+  const payload = prepareCloseAsInfoPayload(task, task.description);
+  assert.equal(payload.type, 'info');
+  assert.equal(payload.status, 'done');
+  assert.equal(payload.title, 'Ustalenia techniczne');
+  assert.equal(payload.area_id, 'area-it');
+});
+
+test('filtering by type handles all, task and info options', () => {
+  const items = [
+    { id: '1', title: 'Zadanie A', type: 'task' },
+    { id: '2', title: 'Decyzja B', type: 'info' },
+    { id: '3', title: 'Zadanie C', type: 'task' },
+    { id: '4', title: 'Ustalenie D', type: 'info' }
+  ];
+
+  const filterItems = (list, filterType) => {
+    if (filterType === 'task') return list.filter(i => i.type === 'task');
+    if (filterType === 'info') return list.filter(i => i.type === 'info');
+    return list;
+  };
+
+  assert.equal(filterItems(items, 'all').length, 4);
+  assert.deepEqual(filterItems(items, 'task').map(i => i.id), ['1', '3']);
+  assert.deepEqual(filterItems(items, 'info').map(i => i.id), ['2', '4']);
 });
 
 function resolveTrackerReturnUrl(from, savedUrl) {

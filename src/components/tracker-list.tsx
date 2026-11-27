@@ -22,6 +22,8 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
   const [list, setList] = useState<Item[]>(items);
   const [activePopup, setActivePopup] = useState<{itemId: string; mode: 'preview' | 'edit'; placement: 'bottom' | 'top'} | null>(null);
   const [draftDesc, setDraftDesc] = useState<string>('');
+  const [draftType, setDraftType] = useState<'task' | 'info'>('task');
+  const [draftStatus, setDraftStatus] = useState<Item['status']>('todo');
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,7 +85,9 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
   }, [profile, memberships]);
 
   const activeItem = activePopup ? list.find(i => i.id === activePopup.itemId) : null;
-  const hasChanges = activeItem ? draftDesc !== (activeItem.description || '') : false;
+  const hasChanges = activeItem
+    ? (draftDesc !== (activeItem.description || '') || draftType !== activeItem.type || draftStatus !== activeItem.status)
+    : false;
 
   const calculatePlacement = useCallback((itemId: string): 'bottom' | 'top' => {
     const rowEl = rowRefs.current[itemId];
@@ -91,7 +95,7 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
     const rect = rowEl.getBoundingClientRect();
     const spaceBelow = window.innerHeight - rect.bottom;
     const spaceAbove = rect.top;
-    if (spaceBelow < 280 && spaceAbove > spaceBelow) {
+    if (spaceBelow < 300 && spaceAbove > spaceBelow) {
       return 'top';
     }
     return 'bottom';
@@ -113,6 +117,8 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
       const placement = calculatePlacement(item.id);
       setActivePopup({itemId: item.id, mode: 'preview', placement});
       setDraftDesc(item.description || '');
+      setDraftType(item.type);
+      setDraftStatus(item.status);
       setError(null);
     }, 300);
   };
@@ -160,6 +166,8 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
     const placement = calculatePlacement(item.id);
     setActivePopup({itemId: item.id, mode: 'edit', placement});
     setDraftDesc(item.description || '');
+    setDraftType(item.type);
+    setDraftStatus(item.status);
     setError(null);
   };
 
@@ -176,7 +184,7 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
     e.stopPropagation();
     if (!activeItem) return;
     if (!canEditItem(activeItem)) {
-      setError('Brak uprawnień do edycji tego zadania.');
+      setError('Brak uprawnień do edycji tego wpisu.');
       return;
     }
     if (!hasChanges || isSaving) return;
@@ -187,11 +195,11 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
     const input = {
       title: activeItem.title,
       description: draftDesc,
-      type: activeItem.type,
+      type: draftType,
       area_id: activeItem.area_id,
       assigned_to: activeItem.assigned_to,
       due_date: activeItem.due_date,
-      status: activeItem.status
+      status: draftStatus
     };
 
     const result = await updateItem(activeItem.id, input);
@@ -199,7 +207,41 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
       setError(result.error);
       setIsSaving(false);
     } else {
-      setList(prev => prev.map(it => it.id === activeItem.id ? {...it, description: draftDesc} : it));
+      setList(prev => prev.map(it => it.id === activeItem.id ? {...it, description: draftDesc, type: draftType, status: draftStatus} : it));
+      setIsSaving(false);
+      setActivePopup(null);
+      setDraftDesc('');
+    }
+  };
+
+  const handleCloseAsInfo = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!activeItem) return;
+    if (!canEditItem(activeItem)) {
+      setError('Brak uprawnień do zamknięcia tego zadania.');
+      return;
+    }
+    if (isSaving) return;
+
+    setIsSaving(true);
+    setError(null);
+
+    const input = {
+      title: activeItem.title,
+      description: draftDesc,
+      type: 'info' as const,
+      area_id: activeItem.area_id,
+      assigned_to: activeItem.assigned_to,
+      due_date: activeItem.due_date,
+      status: 'done' as const
+    };
+
+    const result = await updateItem(activeItem.id, input);
+    if (result.error) {
+      setError(result.error);
+      setIsSaving(false);
+    } else {
+      setList(prev => prev.map(it => it.id === activeItem.id ? {...it, description: draftDesc, type: 'info', status: 'done'} : it));
       setIsSaving(false);
       setActivePopup(null);
       setDraftDesc('');
@@ -211,7 +253,7 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
     if (!activeItem) return;
 
     if (hasChanges) {
-      const proceed = window.confirm('Masz niezapisane zmiany w opisie. Czy na pewno chcesz przejść do pełnej edycji bez zapisywania?');
+      const proceed = window.confirm('Masz niezapisane zmiany. Czy na pewno chcesz przejść do pełnej edycji bez zapisywania?');
       if (!proceed) return;
     }
 
@@ -247,7 +289,7 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape' && activePopup) {
         if (activePopup.mode === 'edit' && hasChanges) {
-          const discard = window.confirm('Odrzucić niezapisane zmiany w opisie?');
+          const discard = window.confirm('Odrzucić niezapisane zmiany?');
           if (!discard) return;
         }
         setActivePopup(null);
@@ -297,6 +339,20 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
             >
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {/* Oznaczenie Z lub I */}
+                  <span
+                    className={cn(
+                      "inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-[11px] font-bold tracking-tight shrink-0 shadow-2xs",
+                      item.type === 'task'
+                        ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-900"
+                        : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-200 dark:border-amber-900"
+                    )}
+                    title={item.type === 'task' ? 'Zadanie (Z)' : 'Informacja / Decyzja (I)'}
+                  >
+                    {item.type === 'task' ? 'Z' : 'I'}
+                  </span>
+
+                  {/* Badge obszaru */}
                   <span
                     className="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium"
                     style={{
@@ -305,8 +361,10 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
                       backgroundColor: area?.color_code ? `${area.color_code}10` : undefined
                     }}
                   >
-                    {area?.name || 'Zadanie'}
+                    {area?.name || (item.type === 'task' ? 'Zadanie' : 'Informacja')}
                   </span>
+
+                  {/* Badge statusu */}
                   <span
                     className={cn(
                       "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium",
@@ -354,41 +412,119 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
                 aria-modal={activePopup.mode === 'edit'}
                 aria-label={item.title}
               >
-                {/* 1. Nazwa */}
-                <h3 className="text-sm sm:text-base font-semibold leading-snug break-words text-card-foreground select-text">
-                  {item.title}
-                </h3>
+                {/* 1. Nagłówek z oznaczeniem Z/I i nazwą */}
+                <div className="flex items-start gap-2.5">
+                  <span
+                    className={cn(
+                      "inline-flex items-center justify-center rounded-md px-2 py-0.5 text-xs font-bold shrink-0 mt-0.5",
+                      (activePopup.mode === 'edit' ? draftType : item.type) === 'task'
+                        ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-900"
+                        : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-200 dark:border-amber-900"
+                    )}
+                  >
+                    {(activePopup.mode === 'edit' ? draftType : item.type) === 'task' ? 'Z' : 'I'}
+                  </span>
+                  <h3 className="text-sm sm:text-base font-semibold leading-snug break-words text-card-foreground select-text min-w-0 flex-1">
+                    {item.title}
+                  </h3>
+                </div>
 
-                {/* 2. Opis */}
+                {/* 2. Opis i opcje edycji */}
                 {activePopup.mode === 'preview' ? (
                   <div
                     className="mt-2.5 max-h-[280px] overflow-y-auto text-xs sm:text-sm leading-relaxed text-muted-foreground whitespace-pre-wrap break-words select-text cursor-text"
                     onClick={() => {
                       setActivePopup(prev => prev ? {...prev, mode: 'edit'} : null);
                     }}
-                    title="Kliknij, aby edytować opis"
+                    title="Kliknij, aby edytować"
                   >
                     {item.description?.trim() ? (
                       item.description
                     ) : (
-                      <span className="italic text-muted-foreground/60">Brak opisu (kliknij, aby dodać)</span>
+                      <span className="italic text-muted-foreground/60">Brak opisu (kliknij, aby edytować)</span>
                     )}
                   </div>
                 ) : (
-                  <div className="mt-2.5">
+                  <div className="mt-2.5 space-y-3">
+                    {/* Przełącznik rodzaju i statusu oraz szybkie zamknięcie */}
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-border/70 bg-muted/30 p-2.5">
+                      <div className="flex flex-wrap items-center gap-3">
+                        {/* Wybór rodzaju: Z lub I */}
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-medium text-muted-foreground">Rodzaj:</span>
+                          <div className="inline-flex rounded-lg border border-border bg-card p-0.5 shadow-2xs">
+                            <button
+                              type="button"
+                              disabled={!canEdit || isSaving}
+                              onClick={() => setDraftType('task')}
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition-colors",
+                                draftType === 'task'
+                                  ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 shadow-xs"
+                                  : "text-muted-foreground hover:text-foreground"
+                              )}
+                            >
+                              <span className="font-bold">Z</span> Zadanie
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canEdit || isSaving}
+                              onClick={() => setDraftType('info')}
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition-colors",
+                                draftType === 'info'
+                                  ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 shadow-xs"
+                                  : "text-muted-foreground hover:text-foreground"
+                              )}
+                            >
+                              <span className="font-bold">I</span> Informacja / Decyzja
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Wybór statusu */}
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-medium text-muted-foreground">Status:</span>
+                          <select
+                            value={draftStatus}
+                            onChange={e => setDraftStatus(e.target.value as Item['status'])}
+                            disabled={isSaving}
+                            className="h-8 rounded-md border border-input bg-card px-2 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                          >
+                            {['todo', 'in_progress', 'done', 'archived'].map(s => (
+                              <option key={s} value={s}>{statusNames[s]}</option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* Szybka akcja: Zamknij i uznaj jako informację / decyzję */}
+                      {item.type === 'task' && item.status !== 'done' && canEdit && (
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={handleCloseAsInfo}
+                          className="inline-flex items-center gap-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 px-2.5 py-1 text-xs font-semibold dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-800 transition-colors cursor-pointer"
+                          title="Zmienia status na Zakończone oraz rodzaj na Informacja / Decyzja"
+                        >
+                          ✓ Zamknij jako informację / decyzję
+                        </button>
+                      )}
+                    </div>
+
                     <Textarea
                       value={draftDesc}
                       onChange={e => setDraftDesc(e.target.value)}
                       disabled={!canEdit || isSaving}
-                      placeholder={canEdit ? "Wprowadź opis zadania…" : "Brak opisu"}
+                      placeholder={canEdit ? "Wprowadź opis lub treść ustaleń…" : "Brak opisu"}
                       className="min-h-[140px] max-h-[340px] text-xs sm:text-sm leading-relaxed whitespace-pre-wrap w-full"
                       autoFocus
                     />
                     {!canEdit && (
-                      <p className="mt-1.5 text-xs text-muted-foreground">Tylko osoby zarządzające obszarem mogą edytować opis.</p>
+                      <p className="text-xs text-muted-foreground">Tylko osoby zarządzające obszarem mogą edytować opis i rodzaj wpisu.</p>
                     )}
                     {error && (
-                      <p role="alert" className="mt-1.5 text-xs text-destructive">{error}</p>
+                      <p role="alert" className="text-xs text-destructive">{error}</p>
                     )}
                   </div>
                 )}
@@ -412,7 +548,7 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
                       onClick={handleFullEdit}
                       disabled={isSaving}
                     >
-                      Edycja
+                      Pełna edycja
                     </Button>
                     <Button
                       type="button"
