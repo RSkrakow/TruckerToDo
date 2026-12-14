@@ -36,36 +36,13 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
     setList(items);
   }, [items]);
 
-  // Save current filter URL and handle returning from full edit
-  useEffect(() => {
-    try {
-      if (typeof window !== 'undefined') {
-        const shouldRestore = sessionStorage.getItem('tracker_from_full_edit');
-        const savedSearch = sessionStorage.getItem('tracker_last_search');
-
-        if (shouldRestore === 'true') {
-          sessionStorage.removeItem('tracker_from_full_edit');
-          if (savedSearch && !window.location.search) {
-            router.replace('/' + savedSearch);
-            return;
-          }
-        }
-
-        // Always save current full URL and search parameters when on tracker
-        sessionStorage.setItem('tracker_last_url', window.location.pathname + window.location.search);
-        if (window.location.search) {
-          sessionStorage.setItem('tracker_last_search', window.location.search);
-        }
-      }
-    } catch {}
-  }, [router]);
-
   // Restore scroll position after returning from full edit or navigation
   useEffect(() => {
     try {
-      const saved = sessionStorage.getItem('tracker_scroll_pos');
+      const scrollKey = `tracker_scroll_pos_${profile.id}`;
+      const saved = sessionStorage.getItem(scrollKey);
       if (saved !== null) {
-        sessionStorage.removeItem('tracker_scroll_pos');
+        sessionStorage.removeItem(scrollKey);
         const pos = parseInt(saved, 10);
         if (!isNaN(pos)) {
           requestAnimationFrame(() => {
@@ -74,7 +51,7 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
         }
       }
     } catch {}
-  }, []);
+  }, [profile.id]);
 
   const canEditItem = useCallback((item: Item) => {
     if (profile.role === 'admin') return true;
@@ -258,12 +235,7 @@ export function TrackerList({items,areas,people,profile,memberships,today}: Trac
     }
 
     try {
-      sessionStorage.setItem('tracker_scroll_pos', String(window.scrollY));
-      sessionStorage.setItem('tracker_last_url', window.location.pathname + window.location.search);
-      if (window.location.search) {
-        sessionStorage.setItem('tracker_last_search', window.location.search);
-      }
-      sessionStorage.setItem('tracker_from_full_edit', 'true');
+      sessionStorage.setItem(`tracker_scroll_pos_${profile.id}`, String(window.scrollY));
     } catch {}
 
     const returnUrl = encodeURIComponent(window.location.pathname + window.location.search);
